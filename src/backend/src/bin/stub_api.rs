@@ -54,10 +54,11 @@ async fn stub_login(
         aud: None,
     };
 
+    let encoding_key = EncodingKey::from_secret(jwt_secret.as_bytes()).expect("Invalid JWT_SECRET");
     let token = encode(
         &Header::new(jsonwebtoken::Algorithm::HS256),
         &claims,
-        &EncodingKey::from_secret(jwt_secret.as_bytes()),
+        &encoding_key,
     )
     .expect("Token generation failed");
 

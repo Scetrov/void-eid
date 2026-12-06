@@ -32,12 +32,11 @@ where
         let secret = env::var("JWT_SECRET")
             .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "JWT Config Error"))?;
 
-        let token_data = decode::<Claims>(
-            token,
-            &DecodingKey::from_secret(secret.as_bytes()),
-            &Validation::default(),
-        )
-        .map_err(|_| (StatusCode::UNAUTHORIZED, "Invalid Token"))?;
+        let decoding_key = DecodingKey::from_secret(secret.as_bytes())
+            .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "JWT Config Error"))?;
+
+        let token_data = decode::<Claims>(token, &decoding_key, &Validation::default())
+            .map_err(|_| (StatusCode::UNAUTHORIZED, "Invalid Token"))?;
 
         let discord_id = token_data.claims.discord_id;
 

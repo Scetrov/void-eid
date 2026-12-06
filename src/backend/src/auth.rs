@@ -390,12 +390,11 @@ async fn complete_discord_login(
             .filter(|v| !v.trim().is_empty()),
     };
 
-    let token = encode(
-        &Header::new(Algorithm::HS256),
-        &claims,
-        &EncodingKey::from_secret(jwt_secret.as_bytes()),
-    )
-    .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "Token generation failed").into_response())?;
+    let encoding_key = EncodingKey::from_secret(jwt_secret.as_bytes())
+        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "JWT Config Error").into_response())?;
+    let token = encode(&Header::new(Algorithm::HS256), &claims, &encoding_key).map_err(|_| {
+        (StatusCode::INTERNAL_SERVER_ERROR, "Token generation failed").into_response()
+    })?;
 
     // Generate auth code and store JWT temporarily (2 minutes TTL for frontend exchange)
     let auth_code = Uuid::new_v4().to_string();
@@ -552,12 +551,11 @@ where
             }
         }
 
-        let token_data = decode::<Claims>(
-            token,
-            &DecodingKey::from_secret(secret.as_bytes()),
-            &validation,
-        )
-        .map_err(|_| (StatusCode::UNAUTHORIZED, "Invalid Token"))?;
+        let decoding_key = DecodingKey::from_secret(secret.as_bytes())
+            .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "JWT Config Error"))?;
+
+        let token_data = decode::<Claims>(token, &decoding_key, &validation)
+            .map_err(|_| (StatusCode::UNAUTHORIZED, "Invalid Token"))?;
 
         let user_id = token_data
             .claims
@@ -850,27 +848,28 @@ mod tests {
         };
 
         // Encode
-        let token = encode(
-            &Header::default(),
-            &claims,
-            &EncodingKey::from_secret(secret.as_bytes()),
-        )
-        .expect("Encoding failed");
+        let encoding_key =
+            EncodingKey::from_secret(secret.as_bytes()).expect("Valid encoding secret");
+        let token = encode(&Header::default(), &claims, &encoding_key).expect("Encoding failed");
 
         assert!(!token.is_empty());
         assert!(token.contains('.')); // JWT has 3 parts separated by dots
 
         // Decode
-        let decoded = decode::<Claims>(
-            &token,
-            &DecodingKey::from_secret(secret.as_bytes()),
-            &Validation::default(),
-        )
-        .expect("Decoding failed");
+        let decoding_key =
+            DecodingKey::from_secret(secret.as_bytes()).expect("Valid decoding secret");
+        let decoded = decode::<Claims>(&token, &decoding_key, &Validation::default())
+            .expect("Decoding failed");
 
         assert_eq!(decoded.claims.id, "1001");
         assert_eq!(decoded.claims.discord_id, "discord_id_123");
         assert_eq!(decoded.claims.username, "JwtTestUser");
+    }
+
+    #[test]
+    fn test_jwt_empty_secret_rejected() {
+        assert!(EncodingKey::from_secret(b"").is_err());
+        assert!(DecodingKey::from_secret(b"").is_err());
     }
 
     #[test]
@@ -888,19 +887,14 @@ mod tests {
             aud: None,
         };
 
-        let token = encode(
-            &Header::default(),
-            &claims,
-            &EncodingKey::from_secret(secret.as_bytes()),
-        )
-        .expect("Encoding failed");
+        let encoding_key =
+            EncodingKey::from_secret(secret.as_bytes()).expect("Valid encoding secret");
+        let token = encode(&Header::default(), &claims, &encoding_key).expect("Encoding failed");
 
         // Decoding with wrong secret should fail
-        let result = decode::<Claims>(
-            &token,
-            &DecodingKey::from_secret(wrong_secret.as_bytes()),
-            &Validation::default(),
-        );
+        let wrong_decoding_key =
+            DecodingKey::from_secret(wrong_secret.as_bytes()).expect("Valid decoding secret");
+        let result = decode::<Claims>(&token, &wrong_decoding_key, &Validation::default());
 
         assert!(result.is_err());
     }
@@ -919,19 +913,14 @@ mod tests {
             aud: None,
         };
 
-        let token = encode(
-            &Header::default(),
-            &claims,
-            &EncodingKey::from_secret(secret.as_bytes()),
-        )
-        .expect("Encoding failed");
+        let encoding_key =
+            EncodingKey::from_secret(secret.as_bytes()).expect("Valid encoding secret");
+        let token = encode(&Header::default(), &claims, &encoding_key).expect("Encoding failed");
 
         // Decoding expired token should fail
-        let result = decode::<Claims>(
-            &token,
-            &DecodingKey::from_secret(secret.as_bytes()),
-            &Validation::default(),
-        );
+        let decoding_key =
+            DecodingKey::from_secret(secret.as_bytes()).expect("Valid decoding secret");
+        let result = decode::<Claims>(&token, &decoding_key, &Validation::default());
 
         assert!(result.is_err());
     }

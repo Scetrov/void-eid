@@ -253,50 +253,43 @@ pub async fn get_roster(
         };
 
     // 2. Build Query - get all users in the specified tribe from user_tribes table
-    let mut sql =
-        "SELECT u.* FROM users u INNER JOIN user_tribes ut ON u.id = ut.user_id WHERE ut.tribe = ?"
-            .to_string();
+    let mut qb = sqlx::QueryBuilder::<sqlx::Sqlite>::new(
+        "SELECT u.* FROM users u INNER JOIN user_tribes ut ON u.id = ut.user_id WHERE ut.tribe = ",
+    );
+    qb.push_bind(&tribe);
 
     if let Some(search) = &query.search {
         if !search.is_empty() {
-            sql.push_str(" AND (username LIKE ? OR discord_id LIKE ?)");
+            let pattern = format!("%{}%", search);
+            qb.push(" AND (username LIKE ")
+                .push_bind(pattern.clone())
+                .push(" OR discord_id LIKE ")
+                .push_bind(pattern)
+                .push(")");
         }
     }
 
     // Sorting (basic implementation)
     // Note: complex sorting often safer to do in code if not strictly pagination,
-    // but SQL order by is fine. We need to be careful with SQL injection on column names though.
-    // Bind parameters cannot be used for column names or ASC/DESC.
+    // but SQL order by is fine. Only allow-listed static clauses are pushed.
     match query.sort.as_deref() {
-        Some("username") => {
-            sql.push_str(" ORDER BY username");
-        }
         Some("last_login") => {
-            sql.push_str(" ORDER BY last_login_at");
+            qb.push(" ORDER BY last_login_at");
         }
         _ => {
-            // default sort
-            sql.push_str(" ORDER BY username");
+            // default sort (including explicit "username")
+            qb.push(" ORDER BY username");
         }
     }
 
     if let Some("desc") = query.order.as_deref() {
-        sql.push_str(" DESC");
+        qb.push(" DESC");
     } else {
-        sql.push_str(" ASC");
+        qb.push(" ASC");
     }
 
-    // 5. Execute Query
-    let mut q = sqlx::query_as::<_, User>(&sql).bind(&tribe);
-
-    if let Some(search) = &query.search {
-        if !search.is_empty() {
-            let pattern = format!("%{}%", search);
-            q = q.bind(pattern.clone()).bind(pattern);
-        }
-    }
-
-    let members = match q.fetch_all(&state.db).await {
+    // 3. Execute Query
+    let members = match qb.build_query_as::<User>().fetch_all(&state.db).await {
         Ok(m) => m,
         Err(e) => {
             eprintln!("Database error fetching roster members: {}", e);
@@ -312,19 +305,20 @@ pub async fn get_roster(
     let member_ids: Vec<i64> = members.iter().map(|m| m.id).collect();
 
     let all_wallets: Vec<crate::models::FlatLinkedWallet> = if !member_ids.is_empty() {
-        // Build parameterized IN clause
-        let placeholders: String = member_ids
-            .iter()
-            .map(|_| "?")
-            .collect::<Vec<_>>()
-            .join(", ");
-        let sql = format!("SELECT w.*, ut.tribe FROM wallets w LEFT JOIN user_tribes ut ON w.id = ut.wallet_id WHERE w.user_id IN ({}) AND w.deleted_at IS NULL", placeholders);
-
-        let mut query_builder = sqlx::query_as::<_, crate::models::FlatLinkedWallet>(&sql);
+        let mut wallet_qb = sqlx::QueryBuilder::<sqlx::Sqlite>::new(
+            "SELECT w.*, ut.tribe FROM wallets w LEFT JOIN user_tribes ut ON w.id = ut.wallet_id WHERE w.user_id IN (",
+        );
+        let mut separated = wallet_qb.separated(", ");
         for id in &member_ids {
-            query_builder = query_builder.bind(*id);
+            separated.push_bind(*id);
         }
-        query_builder.fetch_all(&state.db).await.unwrap_or_default()
+        separated.push_unseparated(") AND w.deleted_at IS NULL");
+
+        wallet_qb
+            .build_query_as::<crate::models::FlatLinkedWallet>()
+            .fetch_all(&state.db)
+            .await
+            .unwrap_or_default()
     } else {
         Vec::new()
     };
@@ -817,6 +811,114 @@ mod integration_tests {
             ids,
             vec!["w-active"],
             "roster must omit the soft-deleted wallet"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_roster_search_sort_and_injection_safety() {
+        let db = setup_db().await;
+        let state = AppState::new(db.clone());
+
+        let t1 = Utc::now() - chrono::Duration::hours(2);
+        let t2 = Utc::now() - chrono::Duration::hours(1);
+
+        // Two members in Fire with distinct usernames, discord IDs, login times, and wallets.
+        sqlx::query("INSERT INTO users (id, discord_id, username, discriminator, is_admin, last_login_at) VALUES (?, ?, ?, ?, ?, ?)")
+            .bind(10_i64).bind("100100").bind("alpha").bind("0001").bind(true).bind(t1)
+            .execute(&db).await.unwrap();
+        sqlx::query("INSERT INTO user_tribes (user_id, tribe, is_admin) VALUES (?, ?, ?)")
+            .bind(10_i64)
+            .bind("Fire")
+            .bind(true)
+            .execute(&db)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO wallets (id, user_id, address, verified_at, deleted_at, network) VALUES (?, ?, ?, ?, NULL, 'mainnet')")
+            .bind("w-alpha").bind(10_i64).bind("0xalpha").bind(t1)
+            .execute(&db).await.unwrap();
+
+        sqlx::query("INSERT INTO users (id, discord_id, username, discriminator, is_admin, last_login_at) VALUES (?, ?, ?, ?, ?, ?)")
+            .bind(20_i64).bind("200200").bind("zulu").bind("0002").bind(false).bind(t2)
+            .execute(&db).await.unwrap();
+        sqlx::query("INSERT INTO user_tribes (user_id, tribe, is_admin) VALUES (?, ?, ?)")
+            .bind(20_i64)
+            .bind("Fire")
+            .bind(false)
+            .execute(&db)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO wallets (id, user_id, address, verified_at, deleted_at, network) VALUES (?, ?, ?, ?, NULL, 'mainnet')")
+            .bind("w-zulu").bind(20_i64).bind("0xzulu").bind(t2)
+            .execute(&db).await.unwrap();
+
+        // Happy path: sort by username DESC with batch wallet fetch for multiple members
+        let resp_desc = get_roster(
+            AuthenticatedUser { user_id: 10 },
+            Query(RosterQuery {
+                tribe: Some("Fire".to_string()),
+                sort: Some("username".to_string()),
+                order: Some("desc".to_string()),
+                search: None,
+            }),
+            State(state.clone()),
+        )
+        .await
+        .into_response();
+        assert_eq!(resp_desc.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(resp_desc.into_body(), 1 << 20)
+            .await
+            .unwrap();
+        let members: Vec<serde_json::Value> = serde_json::from_slice(&body).unwrap();
+        let names: Vec<&str> = members
+            .iter()
+            .map(|m| m["username"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, vec!["zulu", "alpha"]);
+        assert_eq!(members[0]["wallets"][0]["id"], "w-zulu");
+        assert_eq!(members[1]["wallets"][0]["id"], "w-alpha");
+
+        // Happy path: sort by last_login ASC + search filter by discord_id
+        let resp_search = get_roster(
+            AuthenticatedUser { user_id: 10 },
+            Query(RosterQuery {
+                tribe: Some("Fire".to_string()),
+                sort: Some("last_login".to_string()),
+                order: Some("asc".to_string()),
+                search: Some("200200".to_string()),
+            }),
+            State(state.clone()),
+        )
+        .await
+        .into_response();
+        assert_eq!(resp_search.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(resp_search.into_body(), 1 << 20)
+            .await
+            .unwrap();
+        let members: Vec<serde_json::Value> = serde_json::from_slice(&body).unwrap();
+        assert_eq!(members.len(), 1);
+        assert_eq!(members[0]["username"], "zulu");
+
+        // Not-happy path: SQL-injection-like search string + invalid sort/order must safely return empty
+        let resp_sqli = get_roster(
+            AuthenticatedUser { user_id: 10 },
+            Query(RosterQuery {
+                tribe: Some("Fire".to_string()),
+                sort: Some("username; DROP TABLE users; --".to_string()),
+                order: Some("DESC; DROP TABLE users; --".to_string()),
+                search: Some("' OR '1'='1".to_string()),
+            }),
+            State(state.clone()),
+        )
+        .await
+        .into_response();
+        assert_eq!(resp_sqli.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(resp_sqli.into_body(), 1 << 20)
+            .await
+            .unwrap();
+        let members: Vec<serde_json::Value> = serde_json::from_slice(&body).unwrap();
+        assert!(
+            members.is_empty(),
+            "injection payload must be bound as literal search pattern"
         );
     }
 }
