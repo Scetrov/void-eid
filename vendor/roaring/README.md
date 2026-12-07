@@ -25,7 +25,7 @@ In addition, ensure all tests are passing with `cargo test`
 ### Benchmarking
 
 It is recommended to run the `cargo bench` command.
-The [benchmarks directory](./benchmarks) contains a library that is dedicated to benchmarking the 
+The [benchmarks directory](./benchmarks) contains a library that is dedicated to benchmarking the
 Roaring library by using a set of [real-world datasets][]. It is also advised to run the benchmarks
 on a bare-metal machine, running them on the base branch and then on the contribution PR
 branch to better see the changes.
