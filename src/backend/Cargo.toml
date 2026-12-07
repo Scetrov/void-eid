@@ -31,8 +31,8 @@ axum-extra = { version = "0.12.6", features = ["typed-header"] }
 bcs = "0.2.1"
 blake2 = "0.11.0"
 ed25519-dalek = "3.0.0"
-k256 = "0.13.4"
-p256 = "0.13.2"
+k256 = "0.14.0"
+p256 = "0.14.0"
 signature = "3.0"
 signature2 = { package = "signature", version = "2.2" }
 utoipa = { version = "6.0.0", features = ["axum_extras", "uuid", "chrono"] }
