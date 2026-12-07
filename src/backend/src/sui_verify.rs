@@ -2,7 +2,7 @@ use base64::{engine::general_purpose::STANDARD, Engine as _};
 use blake2::{digest::consts::U32, Blake2b, Digest};
 use serde::Serialize;
 use sha2::Sha256;
-use signature2::hazmat::PrehashVerifier;
+use signature::hazmat::PrehashVerifier;
 
 /// Errors returned by the local Sui personal-message verifier.
 /// Kept intentionally opaque so `wallet.rs` can map them to existing client-facing text.
