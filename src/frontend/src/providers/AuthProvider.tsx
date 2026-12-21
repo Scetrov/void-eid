@@ -1,6 +1,6 @@
 import { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import type { ReactNode } from 'react';
-import { useSignPersonalMessage } from '@mysten/dapp-kit';
+import { useDAppKit } from '@mysten/dapp-kit-react';
 import { API_URL } from '../config';
 
 export interface User {
@@ -53,7 +53,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const { mutateAsync: signPersonalMessage } = useSignPersonalMessage();
+  const dAppKit = useDAppKit();
 
   const fetchUser = useCallback(async (authToken: string) => {
       try {
@@ -153,7 +153,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
         // 2. Sign
         const message = new TextEncoder().encode(nonce);
-        const { signature } = await signPersonalMessage({ message });
+        const { signature } = await dAppKit.signPersonalMessage({ message });
 
         // 3. Verify
         const verifyRes = await fetch(`${API_URL}/api/wallets/link-verify`, {
