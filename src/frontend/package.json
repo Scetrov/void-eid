@@ -13,11 +13,12 @@
     "test:e2e": "../../scripts/test-e2e.sh"
   },
   "dependencies": {
-    "@mysten/dapp-kit": "^1.1.17",
-    "@mysten/sui": "^2.39.1",
+    "@mysten/dapp-kit-core": "^2.0.6",
+    "@mysten/dapp-kit-react": "^3.0.6",
+    "@mysten/sui": "^3.2.0",
     "@tanstack/react-query": "^5.108.7",
     "@tanstack/react-router": "^1.171.0",
-    "lucide-react": "^1.90.0",
+    "lucide-react": "^1.93.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-markdown": "^10.1.0",
@@ -25,19 +26,19 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@babel/core": "^8.1.5",
+    "@babel/core": "^8.1.8",
     "@playwright/test": "^1.66.0",
     "@tanstack/router-devtools": "^1.167.5",
     "@tanstack/router-plugin": "^1.170.1",
     "@types/node": "^26.6.12",
-    "@types/react": "^19.3.3",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
-    "brace-expansion": "^5.1.4",
+    "brace-expansion": "^5.1.5",
     "esbuild": "^0.28.2",
-    "oxlint": "1.97.0",
+    "oxlint": "1.98.0",
     "typescript": "^7.0.2",
-    "vite": "^8.4.2",
+    "vite": "^8.4.4",
     "vitest": "^5.1.2"
   }
 }

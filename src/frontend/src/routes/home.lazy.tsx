@@ -1,5 +1,6 @@
 import { createLazyFileRoute } from '@tanstack/react-router'
-import { ConnectButton, useCurrentAccount, useDisconnectWallet } from '@mysten/dapp-kit'
+import { useCurrentAccount, useDAppKit } from '@mysten/dapp-kit-react'
+import { ConnectButton } from '@mysten/dapp-kit-react/ui'
 import { DashboardLayout } from '../components/DashboardLayout'
 import { useAuth } from '../providers/AuthProvider'
 import { Link } from '@tanstack/react-router'
@@ -20,7 +21,7 @@ function Home() {
     // Allow E2E tests to override the connected account
     const mockAccount = (window as unknown as { __MOCK_ACCOUNT__: unknown }).__MOCK_ACCOUNT__;
     const currentAccount = (mockAccount || realAccount) as (typeof realAccount);
-    const { mutate: disconnect } = useDisconnectWallet()
+    const dAppKit = useDAppKit()
     const [isLinking, setIsLinking] = useState(false)
     const [linkError, setLinkError] = useState<string|null>(null)
     const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false)
@@ -61,7 +62,9 @@ function Home() {
             }
 
             await linkWallet(currentAccount.address, network);
-            disconnect(); // Disconnect after successful link
+            void dAppKit.disconnectWallet().catch((error: unknown) => {
+                console.error('Failed to disconnect wallet after linking', error);
+            });
         } catch (e: unknown) {
             if (e instanceof Error) {
                 setLinkError(e.message);
